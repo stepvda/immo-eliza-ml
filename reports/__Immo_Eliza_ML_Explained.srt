@@ -1,0 +1,1144 @@
+1
+00:00:00,450 --> 00:00:01,534
+1 Welcome.
+
+2
+00:00:01,484 --> 00:00:12,286
+2 Over the next fifteen minutes or so, we're going to walk through a complete machine-learning project from beginning to end — a project called Immo Eliza, that predicts the price of Belgian homes.
+
+3
+00:00:12,286 --> 00:00:25,423
+3 Given the details of a property — its size, its location, its energy rating, how many bathrooms it has — the goal is to put a realistic euro figure on it: a sale price if you're buying, or a monthly rent if you're renting.
+
+4
+00:00:25,423 --> 00:00:42,192
+4 We'll build up the whole story: how the messy raw data is cleaned, how a single reusable pipeline turns that data into something a model can learn from, the four families of models we train, how we tune and evaluate them honestly, and finally how we use the best one to price brand-new homes.
+
+5
+00:00:42,192 --> 00:00:56,850
+5 Along the way I'll pause on the theory — what learning actually means, the bias–variance trade-off, and the subtle traps of data leakage — because that theory is exactly what makes the difference between a model that looks clever and a model that's actually honest.
+
+6
+00:00:56,850 --> 00:00:57,935
+6 Let's dive in.
+
+7
+00:01:00,717 --> 00:01:02,096
+1 Here's the journey.
+
+8
+00:01:02,046 --> 00:01:06,008
+2 We'll start with the business problem and why we model two separate markets.
+
+9
+00:01:06,008 --> 00:01:17,388
+3 Then we'll lay the theoretical foundations — what it means for a machine to learn, the single most important rule in all of machine learning, and how you measure success when you're predicting a number rather than a category.
+
+10
+00:01:17,388 --> 00:01:30,926
+4 From there we get practical: the cleaning and preprocessing pipeline that is the true heart of this project, the four families of models we build on top of it, and how we train, tune, and evaluate them without fooling ourselves.
+
+11
+00:01:30,926 --> 00:01:36,905
+5 We'll finish by reading the results, and by using the best model to price twenty homes it has never seen before.
+
+12
+00:01:36,905 --> 00:01:45,784
+6 Everything you'll see is backed by the project's own code and its README — so think of this as the guided tour, with the theory filled in behind every step.
+
+13
+00:01:48,517 --> 00:01:53,670
+1 Immo Eliza is a fictional real-estate company that wants to price properties automatically.
+
+14
+00:01:53,620 --> 00:01:59,221
+2 Because we're predicting a number — a euro amount — this is what we call a regression problem.
+
+15
+00:01:59,221 --> 00:02:05,495
+3 If instead we were predicting a category, like will this house sell or not, that would be classification.
+
+16
+00:02:05,495 --> 00:02:08,360
+4 Here, it's a number, so regression it is.
+
+17
+00:02:08,360 --> 00:02:10,471
+5 Now, a key design decision.
+
+18
+00:02:10,471 --> 00:02:16,143
+6 We build two completely separate models: one for the sale market, one for the rental market.
+
+19
+00:02:16,143 --> 00:02:16,981
+7 Why?
+
+20
+00:02:16,981 --> 00:02:25,566
+8 Because their scales are utterly different — a house sells for hundreds of thousands of euros, but rents for maybe eight hundred or a thousand a month.
+
+21
+00:02:25,566 --> 00:02:30,117
+9 Trying to force one model to speak both languages would just make it worse at each.
+
+22
+00:02:30,117 --> 00:02:37,264
+10 But — and this is the elegant part — both markets use the exact same twenty-nine features and the exact same preprocessing.
+
+23
+00:02:37,264 --> 00:02:42,382
+11 The recipe is identical; only the ingredients, the data itself, change.
+
+24
+00:02:42,382 --> 00:02:48,183
+12 So really, we're solving one problem twice, which keeps the whole project clean and reusable.
+
+25
+00:02:51,117 --> 00:02:54,466
+1 So what does it actually mean for a machine to learn a price?
+
+26
+00:02:54,416 --> 00:03:08,071
+2 In plain terms, instead of us sitting down and hand-writing rules like 'add ten thousand euros per bedroom', we simply show the computer thousands of real homes whose prices we already know, and we let it discover the pattern on its own.
+
+27
+00:03:08,071 --> 00:03:19,451
+3 Formally, this is supervised learning: we have labelled examples — properties with known prices — and we're fitting a function that maps features, like surface and location, to a price.
+
+28
+00:03:19,451 --> 00:03:23,272
+4 The whole game is captured in one word: generalisation.
+
+29
+00:03:23,272 --> 00:03:26,184
+5 We don't care how well the model does on the homes it studied.
+
+30
+00:03:26,184 --> 00:03:30,442
+6 We care how well it does on tomorrow's homes, the ones it has never seen.
+
+31
+00:03:30,442 --> 00:03:35,064
+7 A model that simply memorised the training data would be useless in the real world.
+
+32
+00:03:35,064 --> 00:03:43,390
+8 So everything we do from here on is really in service of that one idea — learning the genuine pattern, not just the answers to the practice questions.
+
+33
+00:03:46,117 --> 00:03:52,343
+1 Here is the single most important rule in all of machine learning, and this project takes it very seriously.
+
+34
+00:03:52,293 --> 00:03:55,512
+2 You must never grade a model on the very data it studied.
+
+35
+00:03:55,512 --> 00:04:07,930
+3 So before we do almost anything else, we split the cleaned data: eighty percent becomes the training set, which the model learns from, and twenty percent becomes a held-out test set, which we lock in a drawer.
+
+36
+00:04:07,930 --> 00:04:10,642
+4 The model never sees that test set during training.
+
+37
+00:04:10,642 --> 00:04:17,729
+5 Then, right at the very end, we take it out exactly once and ask: how well do you do on these homes you've never met?
+
+38
+00:04:17,729 --> 00:04:21,326
+6 That's the only honest estimate of real-world performance.
+
+39
+00:04:21,326 --> 00:04:26,750
+7 And the danger to guard against is leakage — any leak of information from the test set into training.
+
+40
+00:04:26,750 --> 00:04:31,467
+8 When that happens, your scores look wonderful and mean absolutely nothing.
+
+41
+00:04:31,467 --> 00:04:37,717
+9 Keep that word, leakage, in mind — because later in this project it shows up in two surprisingly subtle ways.
+
+42
+00:04:40,650 --> 00:04:45,508
+1 This picture governs every model we're about to build, so it's worth thirty seconds.
+
+43
+00:04:45,458 --> 00:04:47,993
+2 A model can fail in two opposite ways.
+
+44
+00:04:47,993 --> 00:04:56,967
+3 It can be too simple — that's underfitting, or high bias — like trying to fit a straight line through data that clearly curves; it misses the pattern entirely.
+
+45
+00:04:56,967 --> 00:05:08,453
+4 Or it can be too complex — that's overfitting, or high variance — where the model is so flexible it starts memorising the noise and the exact training examples, and then falls apart on new data.
+
+46
+00:05:08,453 --> 00:05:18,135
+5 Mathematically, a model's expected error breaks into three pieces: bias squared, variance, and an irreducible noise floor you can never remove.
+
+47
+00:05:18,135 --> 00:05:29,774
+6 As you add complexity, bias goes down but variance goes up, and total error follows a U-shape — the best model sits at the bottom of that U, not at the far right where complexity is highest.
+
+48
+00:05:29,774 --> 00:05:33,878
+7 The practical tell-tale is the gap between training error and test error.
+
+49
+00:05:33,878 --> 00:05:45,258
+8 When a model scores near-perfectly on training data but poorly on the test set, that gap is the unmistakable fingerprint of overfitting — and we'll catch one of our models red-handed doing exactly that.
+
+50
+00:05:48,117 --> 00:05:53,081
+1 When you predict a category, you can talk about accuracy — the percentage you got right.
+
+51
+00:05:53,031 --> 00:05:59,918
+2 But when you predict a number, a price, accuracy makes no sense; you're almost never exactly right to the euro.
+
+52
+00:05:59,918 --> 00:06:04,694
+3 So regression uses a different toolkit, and this project reports three numbers.
+
+53
+00:06:04,694 --> 00:06:10,401
+4 The head-line is R-squared — the share of the variation in price that the model manages to explain.
+
+54
+00:06:10,401 --> 00:06:17,383
+5 One-point-zero would be a perfect model; zero means you're doing no better than just guessing the average price every time.
+
+55
+00:06:17,383 --> 00:06:20,661
+6 Alongside it we report two errors in plain euros.
+
+56
+00:06:20,661 --> 00:06:27,276
+7 The mean absolute error, or M-A-E, is the typical miss — on average, how many euros are we off?
+
+57
+00:06:27,276 --> 00:06:31,864
+8 It treats every mistake evenly, and it's the number you'd quote to a client.
+
+58
+00:06:31,864 --> 00:06:41,475
+9 And the root-mean-squared error, R-M-S-E, squares the mistakes before averaging, so a few enormous misses on luxury mansions get penalised much harder.
+
+59
+00:06:41,475 --> 00:06:52,949
+10 Reporting all three keeps us honest: R-squared for the big picture, mean absolute error for the everyday feel, and R-M-S-E to make sure a handful of wild misses aren't hiding in the average.
+
+60
+00:06:55,917 --> 00:07:02,343
+1 Before we touch a single model, let's meet the idea that holds this whole project together: the pipeline.
+
+61
+00:07:02,293 --> 00:07:05,536
+2 Think of a real machine-learning project as a conveyor belt.
+
+62
+00:07:05,536 --> 00:07:14,086
+3 Raw features go in one end; they get cleaned, imputed, encoded, and scaled; then they reach a model that turns them into a price.
+
+63
+00:07:14,086 --> 00:07:22,069
+4 Scikit-learn lets you bundle that entire conveyor belt into one object, with a single fit method to train it and a single predict method to use it.
+
+64
+00:07:22,069 --> 00:07:24,003
+5 Why does this matter so much?
+
+65
+00:07:24,003 --> 00:07:25,277
+6 Two reasons.
+
+66
+00:07:25,277 --> 00:07:39,074
+7 First, it kills leakage: every transformation — filling in missing values, one-hot encoding categories, scaling the numbers — learns its statistics from the training data only, and then applies those same fixed statistics to new data.
+
+67
+00:07:39,074 --> 00:07:46,374
+8 Second, it guarantees that the path your data takes during training is byte-for-byte the same path it takes when you're pricing a new home.
+
+68
+00:07:46,374 --> 00:07:54,121
+9 In fact, in this project, pricing a brand-new house is a single line of code: pipeline-dot-predict, with the raw features.
+
+69
+00:07:54,121 --> 00:07:58,496
+10 All the cleaning and transforming travels inside the model itself.
+
+70
+00:07:58,496 --> 00:08:01,503
+11 That's the design we'll now build, piece by piece.
+
+71
+00:08:04,517 --> 00:08:06,804
+1 Here's the shape of the project on disk.
+
+72
+00:08:06,754 --> 00:08:11,058
+2 There are six small Python scripts, and you run them in order, like a recipe.
+
+73
+00:08:11,058 --> 00:08:16,448
+3 First, preprocessing cleans the raw listings and splits them into training and test sets.
+
+74
+00:08:16,448 --> 00:08:24,101
+4 Then create-models builds eight untrained pipelines — that's our four algorithms, each for the sale market and the rent market.
+
+75
+00:08:24,101 --> 00:08:26,754
+5 Then train-models fits them on the training data.
+
+76
+00:08:26,754 --> 00:08:30,233
+6 Evaluate scores those trained models on the held-out test set.
+
+77
+00:08:30,233 --> 00:08:33,735
+7 Tune-models runs a cross-validated search for better settings.
+
+78
+00:08:33,735 --> 00:08:36,872
+8 We evaluate again to compare trained against tuned.
+
+79
+00:08:36,872 --> 00:08:41,094
+9 And finally, predict uses the models to price brand-new properties.
+
+80
+00:08:41,094 --> 00:08:49,089
+10 Notice the arithmetic: four algorithm families, times two markets, gives eight models — and we save them at three stages.
+
+81
+00:08:49,089 --> 00:08:51,459
+11 Empty, meaning built but untrained.
+
+82
+00:08:51,459 --> 00:08:53,582
+12 Trained, on default settings.
+
+83
+00:08:53,582 --> 00:08:56,625
+13 And tuned, after the hyper-parameter search.
+
+84
+00:08:56,625 --> 00:09:02,662
+14 That staged layout means you can always see exactly what training did, and exactly what tuning added, on top.
+
+85
+00:09:02,662 --> 00:09:05,481
+15 Let's start where every project should — with the data.
+
+86
+00:09:08,183 --> 00:09:17,109
+1 Real scraped data is messy, and this dataset was no exception — around twenty-five of the fifty-eight raw columns were more than forty percent empty.
+
+87
+00:09:17,059 --> 00:09:22,661
+2 So cleaning is where most of the real work lives; the modelling is almost the easy part.
+
+88
+00:09:22,661 --> 00:09:24,677
+3 The cleaning does four things.
+
+89
+00:09:24,677 --> 00:09:30,279
+4 First, it de-duplicates — dropping exact repeat rows and any repeated property IDs.
+
+90
+00:09:30,279 --> 00:09:37,166
+5 Second, target hygiene: it drops any home with a missing price, or a price outside sane per-market bounds.
+
+91
+00:09:37,166 --> 00:09:48,816
+6 A house listed at zero euros, or a rent of one euro, is simply a data-entry error, and these bounds are hard-coded constants — they're not learned from the data, so they're safe to apply everywhere.
+
+92
+00:09:48,816 --> 00:10:04,453
+7 Third, it nulls-out impossible values — a zero-square-metre surface, a negative energy score, a build year before seventeen-fifty, a house with more than fifteen bedrooms — turning them into missing values so the imputer can replace them sensibly later.
+
+93
+00:10:04,453 --> 00:10:15,078
+8 And fourth, it tidies the amenity columns — terrace, garden, swimming pool — into clean zero-or-one flags, treating a missing amenity as simply not there.
+
+94
+00:10:15,078 --> 00:10:19,288
+9 Now, cleaning also hides a trap — and it's worth its own slide.
+
+95
+00:10:21,983 --> 00:10:30,886
+1 Leakage is when information you shouldn't have sneaks into the model, and this project caught two kinds — one obvious in hindsight, one genuinely subtle.
+
+96
+00:10:30,836 --> 00:10:32,723
+2 The first is feature leakage.
+
+97
+00:10:32,723 --> 00:10:36,119
+3 The raw data contained a column called price-per-square-metre.
+
+98
+00:10:36,119 --> 00:10:41,331
+4 But that's just the price divided by the surface — it literally contains the answer we're trying to predict.
+
+99
+00:10:41,331 --> 00:10:45,341
+5 Leave it in, and the model looks flawless while having learned nothing.
+
+100
+00:10:45,341 --> 00:10:47,392
+6 So it's dropped and never used.
+
+101
+00:10:47,392 --> 00:10:56,178
+7 Cadastral income, which is entirely missing for rentals, and high-cardinality identifiers like street and locality, are dropped too.
+
+102
+00:10:56,178 --> 00:10:59,550
+8 The second leak is far sneakier — evaluation leakage.
+
+103
+00:10:59,550 --> 00:11:06,001
+9 Originally, the extreme one-percent and ninety-nine-percent price tails were trimmed off before the train-test split.
+
+104
+00:11:06,001 --> 00:11:11,909
+10 That sounds harmless, but it let the test set's price distribution quietly influence the cleaning.
+
+105
+00:11:11,909 --> 00:11:16,473
+11 The fix was to move that percentile trim so it only touches the training split.
+
+106
+00:11:16,473 --> 00:11:25,246
+12 And here's the honest, uncomfortable part: doing that dropped the head-line rent R-squared from an inflated eighty percent down to a truthful sixty-three.
+
+107
+00:11:25,246 --> 00:11:29,409
+13 Catching leakage often makes your numbers look worse — but it makes them real.
+
+108
+00:11:29,409 --> 00:11:33,359
+14 That intellectual honesty is the mark of a serious model.
+
+109
+00:11:36,183 --> 00:11:43,329
+1 This is the feature set — the twenty-nine pieces of information every model gets to see, identical across both markets.
+
+110
+00:11:43,279 --> 00:11:49,741
+2 And the elegant idea here is that features fall into three natural types, each handled in the way that suits it.
+
+111
+00:11:49,741 --> 00:11:57,536
+3 There are twelve numeric features — things like livable surface, number of bedrooms, build year, and the property's latitude and longitude.
+
+112
+00:11:57,536 --> 00:12:04,234
+4 For these, missing values are filled in with the median, and then every column is standardised to a common scale.
+
+113
+00:12:04,234 --> 00:12:11,840
+5 There are seven categorical features — the property type, the province, the region, the energy label, the building's condition.
+
+114
+00:12:11,840 --> 00:12:21,168
+6 For these, a missing value becomes its own 'missing' category, and then they're one-hot encoded — turned into simple yes-or-no columns the model can read.
+
+115
+00:12:21,168 --> 00:12:29,057
+7 And there are ten binary amenity flags — terrace, garden, swimming pool, elevator, solar panels, parking.
+
+116
+00:12:29,057 --> 00:12:33,479
+8 These are already zero or one; a missing one is treated as a zero.
+
+117
+00:12:33,479 --> 00:12:37,996
+9 Twelve plus seven plus ten — twenty-nine features, one shared contract.
+
+118
+00:12:37,996 --> 00:12:42,453
+10 Every model, sale and rent alike, speaks exactly this language.
+
+119
+00:12:45,383 --> 00:12:48,166
+1 So how do those three types get handled all at once?
+
+120
+00:12:48,116 --> 00:12:51,618
+2 With a single scikit-learn object called a ColumnTransformer.
+
+121
+00:12:51,618 --> 00:12:57,373
+3 Think of it as a smart sorting machine: it looks at each column and routes it to the right treatment.
+
+122
+00:12:57,373 --> 00:13:03,387
+4 The twelve numeric columns go down one path — fill missing values with the median, then standardise.
+
+123
+00:13:03,387 --> 00:13:09,507
+5 The seven categorical columns go down another — fill missing with a 'missing' label, then one-hot encode.
+
+124
+00:13:09,507 --> 00:13:12,373
+6 And the ten binary flags pass straight through.
+
+125
+00:13:12,373 --> 00:13:16,347
+7 There's one small but crucial setting here: handle-unknown-ignore.
+
+126
+00:13:16,347 --> 00:13:24,849
+8 It means that if a brand-new property shows up with a category the model never saw during training — some rare heating type, say — the pipeline won't crash.
+
+127
+00:13:24,849 --> 00:13:26,807
+9 It just quietly ignores it.
+
+128
+00:13:26,807 --> 00:13:30,910
+10 That's what makes the model robust to the real, unpredictable world.
+
+129
+00:13:30,910 --> 00:13:38,292
+11 And critically, this preprocessor is embedded inside every single model pipeline and fitted on the training data only.
+
+130
+00:13:38,292 --> 00:13:41,264
+12 So it's the reusable spine of the whole project.
+
+131
+00:13:41,264 --> 00:13:47,585
+13 Every model we're about to meet is simply this same spine, with a different prediction engine bolted onto the end.
+
+132
+00:13:50,583 --> 00:13:51,986
+1 Now the models.
+
+133
+00:13:51,936 --> 00:14:00,674
+2 We build four deliberately different families, chosen to span the whole bias–variance spectrum we saw earlier — from too-simple to richly-flexible.
+
+134
+00:14:00,674 --> 00:14:04,271
+3 First, linear regression: a straight-line baseline.
+
+135
+00:14:04,271 --> 00:14:12,278
+4 It's simple and interpretable, and its real job is to set the bar — the score every fancier model has to beat to justify itself.
+
+136
+00:14:12,278 --> 00:14:17,313
+5 Second, a single decision tree: a flowchart of yes-or-no questions.
+
+137
+00:14:17,313 --> 00:14:23,740
+6 It can capture non-linear patterns a straight line can't, but, left unchecked, it's a textbook over-fitter.
+
+138
+00:14:23,740 --> 00:14:31,228
+7 Third, a random forest: instead of one tree, hundreds of them, each slightly different, averaged together.
+
+139
+00:14:31,228 --> 00:14:33,634
+8 That averaging makes it strong and stable.
+
+140
+00:14:33,634 --> 00:14:41,287
+9 And fourth, XGBoost — gradient-boosted trees — which is very often the top performer on exactly this kind of tabular data.
+
+141
+00:14:41,287 --> 00:14:46,783
+10 And remember: each of these is just our shared preprocessor with a different engine on the end.
+
+142
+00:14:46,783 --> 00:14:49,377
+11 Same spine, four different brains.
+
+143
+00:14:49,377 --> 00:14:51,877
+12 Let's look at how each brain actually thinks.
+
+144
+00:14:54,583 --> 00:14:56,752
+1 Let's meet the two simplest engines.
+
+145
+00:14:56,702 --> 00:14:59,910
+2 Linear regression predicts a weighted sum of the features.
+
+146
+00:14:59,910 --> 00:15:06,124
+3 Each feature gets a coefficient — a fixed number of euros it adds or subtracts — and you sum them up.
+
+147
+00:15:06,124 --> 00:15:09,686
+4 It's beautifully transparent, and wonderfully fast.
+
+148
+00:15:09,686 --> 00:15:12,929
+5 But its weakness is right there in the name: it's linear.
+
+149
+00:15:12,929 --> 00:15:14,992
+6 And property prices are not.
+
+150
+00:15:14,992 --> 00:15:22,669
+7 Price depends on location and size and condition all interacting together, in bends and kinks a single straight line just can't follow.
+
+151
+00:15:22,669 --> 00:15:25,429
+8 A decision tree works completely differently.
+
+152
+00:15:25,429 --> 00:15:31,384
+9 It asks a cascade of yes-or-no questions — is the surface bigger than a hundred and twenty square metres?
+
+153
+00:15:31,384 --> 00:15:32,646
+10 Is it in Brussels?
+
+154
+00:15:32,646 --> 00:15:33,896
+11 Does it have a garden?
+
+155
+00:15:33,896 --> 00:15:37,209
+12 and each question carves the data into smaller boxes.
+
+156
+00:15:37,209 --> 00:15:44,096
+13 When you reach the bottom, a leaf, the prediction is simply the average price of the training homes that landed in that box.
+
+157
+00:15:44,096 --> 00:15:46,714
+14 That flexibility is a double-edged sword.
+
+158
+00:15:46,714 --> 00:15:54,639
+15 Left to grow without limits, a tree will keep splitting until every leaf holds just one house — perfectly memorising the training data.
+
+159
+00:15:54,639 --> 00:16:00,759
+16 It scores almost a perfect one-point-zero on data it's seen, then stumbles badly on new homes.
+
+160
+00:16:00,759 --> 00:16:05,370
+17 That's overfitting made visible, and it's exactly why we don't stop at a single tree.
+
+161
+00:16:08,250 --> 00:16:12,931
+1 A single tree is jumpy — change the data a little, and it changes a lot.
+
+162
+00:16:12,881 --> 00:16:19,556
+2 The random forest fixes that with a beautifully simple idea: don't trust one tree, poll a whole crowd of them.
+
+163
+00:16:19,556 --> 00:16:23,058
+3 The technique is called bagging — short for bootstrap aggregating.
+
+164
+00:16:23,058 --> 00:16:28,435
+4 You train hundreds of trees, but each one on a different random resample of the training data.
+
+165
+00:16:28,435 --> 00:16:39,284
+5 Because each tree sees a slightly different world, they make different mistakes — and when you average them all together, those independent errors largely cancel out, leaving the real signal.
+
+166
+00:16:39,284 --> 00:16:42,398
+6 A random forest adds one more clever twist.
+
+167
+00:16:42,398 --> 00:16:49,025
+7 At each question, each tree is only allowed to consider a random handful of the features — not all of them.
+
+168
+00:16:49,025 --> 00:16:55,770
+8 This stops every tree from leaning on the same one or two dominant features, so the trees genuinely disagree with each other.
+
+169
+00:16:55,770 --> 00:17:00,959
+9 And it turns out averaging a crowd that disagrees is exactly what drives the variance down.
+
+170
+00:17:00,959 --> 00:17:09,391
+10 In this project the forest uses three hundred trees, each up to twenty-two questions deep, with at least two homes in every leaf.
+
+171
+00:17:09,391 --> 00:17:16,018
+11 The result is a strong, stable, low-variance model — and, as we'll see, a serious contender.
+
+172
+00:17:18,983 --> 00:17:24,407
+1 XGBoost belongs to a different, and often superior, family: gradient boosting.
+
+173
+00:17:24,357 --> 00:17:33,638
+2 Where a forest builds all its trees in parallel and averages them, boosting builds its trees one after another — each one learning from the last one's mistakes.
+
+174
+00:17:33,638 --> 00:17:34,970
+3 Here's the intuition.
+
+175
+00:17:34,970 --> 00:17:39,687
+4 Start with the crudest possible guess: just predict the average price for everyone.
+
+176
+00:17:39,687 --> 00:17:44,121
+5 Now look at how wrong you were on each home — those errors are called the residuals.
+
+177
+00:17:44,121 --> 00:17:49,428
+6 Train a small tree, not to predict the price, but to predict those leftover errors.
+
+178
+00:17:49,428 --> 00:17:52,246
+7 Add it in, and your predictions get a little better.
+
+179
+00:17:52,246 --> 00:17:56,185
+8 Then look at the new, smaller errors, and train another tree on those.
+
+180
+00:17:56,185 --> 00:18:01,267
+9 Repeat, hundreds of times, and the ensemble creeps steadily toward the truth.
+
+181
+00:18:01,267 --> 00:18:09,357
+10 Each new tree contributes only a small, shrunken step — that's the learning rate — so the model improves gradually and doesn't overshoot.
+
+182
+00:18:09,357 --> 00:18:15,324
+11 Mathematically, it's gradient descent, but performed in the space of functions rather than parameters.
+
+183
+00:18:15,324 --> 00:18:30,925
+12 This project uses four hundred trees, a gentle learning rate of zero-point-zero-five, a modest depth of six, and it samples ninety percent of the rows and columns for each tree — the classic, careful boosting recipe that usually tops the tabular leaderboard.
+
+184
+00:18:33,650 --> 00:18:41,043
+1 Training is almost anticlimactic, and that's the point — all the careful design we've done means fitting is a single, clean step.
+
+185
+00:18:40,993 --> 00:18:47,408
+2 For each of the eight models, we take the untrained pipeline, hand it the training data, and call fit.
+
+186
+00:18:47,408 --> 00:19:01,194
+3 In that one call, the preprocessor learns its imputation medians and its scaling and encoding, and then the estimator — the linear model, the tree, the forest, the booster — learns from those transformed features.
+
+187
+00:19:01,194 --> 00:19:05,050
+4 Everything is fitted on the training split only, so there's no leakage.
+
+188
+00:19:05,050 --> 00:19:16,111
+5 The script prints a quick in-sample R-squared as a sanity check, just to confirm the fit actually ran — but we deliberately don't trust that number, because it's measured on the data the model just studied.
+
+189
+00:19:16,111 --> 00:19:19,637
+6 The honest evaluation comes next, on the held-out test set.
+
+190
+00:19:19,637 --> 00:19:33,493
+7 One nice practical detail: the models are saved with compression, so that even the random forests — which can be quite large — stay comfortably under GitHub's hundred-megabyte file limit, and can be shared and versioned like any other code.
+
+191
+00:19:36,450 --> 00:19:38,254
+1 Now the moment of truth.
+
+192
+00:19:38,204 --> 00:19:45,161
+2 Evaluation takes each saved model and scores it on the held-out test set — the twenty percent of homes it has never seen.
+
+193
+00:19:45,161 --> 00:19:53,440
+3 For every model we report the three numbers we discussed: R-squared, and the mean absolute and root-mean-squared errors, both in euros.
+
+194
+00:19:53,440 --> 00:19:55,716
+4 But there's a lovely extra touch here.
+
+195
+00:19:55,716 --> 00:20:00,291
+5 Alongside the test score, the script also prints the training R-squared.
+
+196
+00:20:00,291 --> 00:20:02,461
+6 Why show a number we said not to trust?
+
+197
+00:20:02,461 --> 00:20:06,293
+7 Because putting them side by side makes overfitting jump off the page.
+
+198
+00:20:06,293 --> 00:20:13,970
+8 If a model scores nearly perfect on training data but mediocre on the test set, that gap instantly unmasks it as a memoriser.
+
+199
+00:20:13,970 --> 00:20:20,763
+9 And the same evaluation script runs both before and after tuning, printing the trained and tuned results side by side.
+
+200
+00:20:20,763 --> 00:20:28,451
+10 So you can see, at a glance, exactly what the hyper-parameter search bought you — where it helped a lot, and where it barely moved the needle.
+
+201
+00:20:28,451 --> 00:20:30,975
+11 Speaking of which — let's look at that search.
+
+202
+00:20:33,983 --> 00:20:41,164
+1 Every model has dials — a tree's maximum depth, a forest's number of trees, the booster's learning rate.
+
+203
+00:20:41,114 --> 00:20:44,298
+2 Tuning is the search for the best settings of those dials.
+
+204
+00:20:44,298 --> 00:20:48,720
+3 And the golden rule is: you do that search without ever touching the test set.
+
+205
+00:20:48,720 --> 00:20:51,951
+4 So the project uses cross-validation on the training data.
+
+206
+00:20:51,951 --> 00:21:03,001
+5 Four-fold cross-validation means it splits the training data into four parts, rotates which part is held out, and averages the scores — a far more stable estimate than a single lucky split.
+
+207
+00:21:03,001 --> 00:21:10,607
+6 It uses a grid search for the linear model's penalty, and a randomised search — forty candidate settings — for the trees and the boosting.
+
+208
+00:21:10,607 --> 00:21:16,067
+7 There's a thoughtful safeguard built in: each search space includes the original default settings.
+
+209
+00:21:16,067 --> 00:21:24,758
+8 That guarantees the tuned model can never do worse than the trained one in cross-validation — if the defaults were already best, the search simply keeps them.
+
+210
+00:21:24,758 --> 00:21:29,970
+9 And a nice detail: ordinary linear regression has no dials to turn at all.
+
+211
+00:21:29,970 --> 00:21:39,475
+10 So its tuned version is quietly upgraded to a Ridge model — the same straight line, but with a penalty on large coefficients that the search calibrates.
+
+212
+00:21:39,475 --> 00:21:41,114
+11 Now — the results.
+
+213
+00:21:43,917 --> 00:21:51,405
+1 Here are the results for the sale market — the head-line R-squared on the held-out test set, for each model, before and after tuning.
+
+214
+00:21:51,355 --> 00:21:56,484
+2 The linear baseline explains about sixty-four percent of the variation in sale prices.
+
+215
+00:21:56,484 --> 00:22:01,473
+3 A single decision tree, once tuned, reaches about seventy-one percent.
+
+216
+00:22:01,473 --> 00:22:04,362
+4 The random forest jumps to seventy-seven.
+
+217
+00:22:04,362 --> 00:22:16,508
+5 And the champion, tuned XGBoost, explains about eighty-one percent of all the variation in Belgian sale prices — with a typical miss, the mean absolute error, of around eighty-two thousand euros.
+
+218
+00:22:16,508 --> 00:22:19,763
+6 Look at the shape of this leaderboard, because it tells a story.
+
+219
+00:22:19,763 --> 00:22:27,699
+7 The ensembles — the forest and the booster — beat the simple linear baseline by roughly thirteen to seventeen points of R-squared.
+
+220
+00:22:27,699 --> 00:22:43,525
+8 That gap is not noise; it's the signal that property price depends on its features in richly non-linear, interacting ways — location times size times condition — that a straight line simply cannot capture, but that trees, and especially boosted trees, can.
+
+221
+00:22:43,525 --> 00:22:56,095
+9 If you've seen the course's classic housing example, this is the very same story — linear in the low sixties, a forest in the high seventies, and a boosted model in the low eighties — now playing out on real Belgian data.
+
+222
+00:22:58,983 --> 00:23:03,169
+1 The rental market tells the same story, but with a lower ceiling.
+
+223
+00:23:03,119 --> 00:23:13,555
+2 Again XGBoost leads, explaining about sixty-three percent of the variation in monthly rents, with a typical miss of around two hundred and fifty-four euros a month.
+
+224
+00:23:13,555 --> 00:23:24,310
+3 The random forest comes next, and the linear baseline and the single decision tree follow close behind — though here, on the rental market, the straight line just edges out the lone tree.
+
+225
+00:23:24,310 --> 00:23:27,659
+4 Now, why is the rent R-squared lower than the sale one?
+
+226
+00:23:27,659 --> 00:23:32,883
+5 It's not that the model is worse — it's that the rental data has very few high-end examples.
+
+227
+00:23:32,883 --> 00:23:38,744
+6 There are only a handful of luxury rentals in the dataset, and a model can't learn a pattern it barely sees.
+
+228
+00:23:38,744 --> 00:23:42,576
+7 Those rare, expensive rentals drag the head-line number down.
+
+229
+00:23:42,576 --> 00:23:53,649
+8 In fact, if you set aside just the top one-and-a-half percent — the ultra-luxury tail — tuned XGBoost reaches about eighty-three percent on rent, and about eighty-six percent on sales.
+
+230
+00:23:53,649 --> 00:24:02,246
+9 In other words, the model prices the vast bulk of the ordinary market really rather well; it only struggles where the data itself is thin.
+
+231
+00:24:02,246 --> 00:24:07,116
+10 That's an honest and important distinction, and it's the next thing worth understanding.
+
+232
+00:24:09,983 --> 00:24:12,648
+1 Let's read four lessons hidden in that scorecard.
+
+233
+00:24:12,598 --> 00:24:15,463
+2 First, remember the overfitting we predicted?
+
+234
+00:24:15,463 --> 00:24:17,256
+3 Here it is, caught red-handed.
+
+235
+00:24:17,256 --> 00:24:25,227
+4 The untuned decision tree scored almost a perfect one-point-zero-zero on the training data, but only about sixty-three percent on the test set.
+
+236
+00:24:25,227 --> 00:24:30,958
+5 That enormous gap is textbook memorisation — the tree learned the training homes by heart.
+
+237
+00:24:30,958 --> 00:24:39,555
+6 Tuning, by limiting its depth and leaf size, closed much of that gap, lifting its honest test score from sixty-three to seventy-one percent.
+
+238
+00:24:39,555 --> 00:24:49,072
+7 Second, the ensembles beat the linear baseline by ten to seventeen points — the clearest possible evidence that the price relationship is genuinely non-linear.
+
+239
+00:24:49,072 --> 00:24:51,949
+8 Third, tuning helped the weak models most.
+
+240
+00:24:51,949 --> 00:24:59,803
+9 The tree gained a lot; the already-strong forest and booster barely moved on the test set, because they were already near their ceiling.
+
+241
+00:24:59,803 --> 00:25:12,716
+10 And fourth, that luxury tail again: a handful of ultra-expensive homes, which the model has too few examples of, get systematically under-priced — and they are the single biggest drag on the head-line R-squared.
+
+242
+00:25:12,716 --> 00:25:16,949
+11 Every one of these lessons is visible right there in the numbers, if you know where to look.
+
+243
+00:25:19,983 --> 00:25:21,775
+1 This is what it was all for.
+
+244
+00:25:21,725 --> 00:25:29,437
+2 We take twenty brand-new properties — ten to buy, ten to rent — that carry no price at all, and we let the models value them.
+
+245
+00:25:29,437 --> 00:25:38,529
+3 And because every model is a self-contained pipeline, pricing each one is that single line we promised: pipeline-dot-predict, on the raw features.
+
+246
+00:25:38,529 --> 00:25:42,303
+4 All the cleaning and encoding happens automatically, inside.
+
+247
+00:25:42,303 --> 00:25:44,378
+5 Look how sensible the estimates are.
+
+248
+00:25:44,378 --> 00:25:57,692
+6 A modest two-bedroom flat in Charleroi comes in around a hundred and one thousand euros; a mid-market Brussels apartment around three hundred and forty thousand; a coastal penthouse in Knokke, close to a million.
+
+249
+00:25:57,692 --> 00:26:10,770
+7 On the rental side, a budget one-bed in Liège rents for about six hundred and sixty-five euros a month, a suburban Hasselt house for around twelve hundred, and a luxury Brussels penthouse north of four thousand.
+
+250
+00:26:10,770 --> 00:26:14,095
+8 These line up closely with real Belgian market levels.
+
+251
+00:26:14,095 --> 00:26:17,716
+9 And the project is refreshingly honest about its blind spots.
+
+252
+00:26:17,716 --> 00:26:26,206
+10 It tends to over-price very small studios, and under-price the ultra-luxury tail — precisely because both extremes are rare in the training data.
+
+253
+00:26:26,206 --> 00:26:30,958
+11 It's a perfect reminder that models extrapolate poorly wherever the data is thin.
+
+254
+00:26:33,983 --> 00:26:40,268
+1 It's one thing for a model's numbers to be internally consistent; it's another for them to match the real world.
+
+255
+00:26:40,218 --> 00:26:45,418
+2 So the project grounds its predictions against actual Belgian market figures for twenty-twenty-five.
+
+256
+00:26:45,418 --> 00:26:57,836
+3 The median apartment sold for around two hundred and fifty thousand euros, a detached house for close to three hundred and ninety thousand, and detached homes in Brussels topped a million — a steep regional gradient.
+
+257
+00:26:57,836 --> 00:27:07,765
+4 On rents, Flanders averaged around nine hundred and fifty euros a month, Brussels closer to thirteen hundred and fifty, and Wallonia was the most affordable.
+
+258
+00:27:07,765 --> 00:27:11,562
+5 The model's estimates reproduce that same geography of price.
+
+259
+00:27:11,562 --> 00:27:15,230
+6 There's even a subtle effect it has learned: energy efficiency.
+
+260
+00:27:15,230 --> 00:27:24,440
+7 In Flanders, an A-rated home sells for around thirteen percent more, and an F-rated one about ten percent less, than an otherwise identical D-rated house.
+
+261
+00:27:24,440 --> 00:27:29,039
+8 That's a real, money-moving lever — and it's baked right into the feature set.
+
+262
+00:27:29,039 --> 00:27:36,763
+9 The lesson is simple but important: a model is only as trustworthy as its agreement with the world outside its own spreadsheet.
+
+263
+00:27:36,763 --> 00:27:38,131
+10 This one holds up.
+
+264
+00:27:40,983 --> 00:27:44,933
+1 If you take five things away from this whole project, let them be these.
+
+265
+00:27:44,883 --> 00:27:46,770
+2 One: cleaning is the job.
+
+266
+00:27:46,770 --> 00:27:58,798
+3 With nearly half the columns mostly empty, the real skill was a principled plan — median-imputed numbers, one-hot categories with a 'missing' level, and amenity flags where absent means zero.
+
+267
+00:27:58,798 --> 00:28:01,758
+4 Get that right, and the modelling is almost easy.
+
+268
+00:28:01,758 --> 00:28:04,116
+5 Two: leakage hides everywhere.
+
+269
+00:28:04,116 --> 00:28:10,131
+6 A feature that secretly is the answer; an innocent-looking outlier trim applied a step too early.
+
+270
+00:28:10,131 --> 00:28:14,305
+7 Hunting both down is what separates a real model from a flattering illusion.
+
+271
+00:28:14,305 --> 00:28:16,675
+8 Three: the reusable pipeline.
+
+272
+00:28:16,675 --> 00:28:25,131
+9 Because preprocessing lives inside every model, pricing a new home is one clean call — and training and serving can never drift apart.
+
+273
+00:28:25,131 --> 00:28:32,253
+10 Four: overfitting is real, and here you could see it — the lone tree memorised, while the ensembles generalised.
+
+274
+00:28:32,253 --> 00:28:36,263
+11 That is precisely why bagging and boosting win on data like this.
+
+275
+00:28:36,263 --> 00:28:39,741
+12 And five, the big one: honesty over vanity.
+
+276
+00:28:39,741 --> 00:28:43,833
+13 The team chose the truthful sixty-three percent over the flattering eighty.
+
+277
+00:28:43,833 --> 00:28:49,942
+14 Because good machine learning, in the end, is mostly good data discipline — with the right model sitting on top.
+
+278
+00:28:52,983 --> 00:29:00,671
+1 So that's the whole journey — from a pile of messy scraped listings, all the way to a model you can actually trust to price a Belgian home.
+
+279
+00:29:00,621 --> 00:29:03,440
+2 We cleaned the data and guarded it against leakage.
+
+280
+00:29:03,440 --> 00:29:07,708
+3 We built one reusable pipeline and bolted four different models onto it.
+
+281
+00:29:07,708 --> 00:29:14,147
+4 We trained them, tuned them with cross-validation, and evaluated them honestly on data they'd never seen.
+
+282
+00:29:14,147 --> 00:29:25,185
+5 And we ended with a champion — tuned XGBoost — explaining about eighty-one percent of sale prices and sixty-three percent of rents, able to value a brand-new property in a single line of code.
+
+283
+00:29:25,185 --> 00:29:29,477
+6 But if there's one idea to carry with you, it isn't the winning algorithm.
+
+284
+00:29:29,477 --> 00:29:39,477
+7 It's the discipline around it: split before you touch anything, keep the test set sacred, hunt down every leak, and prefer the honest number to the impressive one.
+
+285
+00:29:39,477 --> 00:29:43,381
+8 Get that culture right, and the models almost take care of themselves.
+
+286
+00:29:43,381 --> 00:29:45,374
+9 Thank you so much for watching.
+
